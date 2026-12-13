@@ -16,7 +16,7 @@ table = db.recorded("plant/area1/TI-101", "2026-01-01T00:00:00Z", "2026-01-02T00
 df = db.sql("SELECT * FROM snapshot").to_pandas()
 ```
 
-See the [user guide](https://vajradb.github.io/vajradb/user/python.html). Apache 2.0.
+See the [user guide](https://vajradb.github.io/docs/user/python/). Apache 2.0.
 
 ## Development
 

@@ -20,7 +20,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/vajradb/vajradb-python"
-Documentation = "https://vajradb.github.io/vajradb/user/python.html"
+Documentation = "https://vajradb.github.io/docs/user/python/"
 
 [dependency-groups]
 dev = ["pytest", "pandas"]
