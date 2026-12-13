@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vajradb"
+# Its own version, apart from the server's: a tag vX.Y.Z equal to it publishes it to PyPI
+# (.github/workflows/release.yml).
+version = "0.3.0"
+description = "Python client for VajraDB, the time-series historian: queries and SQL as Arrow tables, writes and tag definitions"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.9"
+dependencies = ["pyarrow>=15"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Database",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Homepage = "https://github.com/vajradb/vajradb-python"
+Documentation = "https://vajradb.github.io/vajradb/user/python.html"
+
+[dependency-groups]
+dev = ["pytest", "pandas"]
+
+[tool.ruff]
+line-length = 100
