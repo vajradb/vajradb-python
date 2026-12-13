@@ -2,7 +2,7 @@
 
 Queries over the server's HTTP API and SQL over Arrow Flight SQL, answered as
 ``pyarrow.Table`` (``.to_pandas()``, ``polars.from_arrow``); writing readings and defining
-tags over HTTP. See https://vajradb.github.io/vajradb/user/python.html.
+tags over HTTP. See https://vajradb.github.io/docs/user/python/.
 """
 
 import datetime
