@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "vajradb"
 # Its own version, apart from the server's: a tag vX.Y.Z equal to it publishes it to PyPI
 # (.github/workflows/release.yml).
-version = "0.3.0"
+version = "0.4.0"
 description = "Python client for VajraDB, the time-series historian: queries and SQL as Arrow tables, writes and tag definitions"
 readme = "README.md"
 license = "Apache-2.0"
