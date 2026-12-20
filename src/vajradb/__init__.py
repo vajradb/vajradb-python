@@ -103,6 +103,7 @@ class Client:
             ("unit", pa.string()),
             ("labels", pa.map_(pa.string(), pa.string())),
             ("stale_after", pa.int64()),
+            ("retention", pa.int64()),
         ]
         rows = []
         for t in tags:
@@ -191,12 +192,14 @@ class Client:
         unit=None,
         labels=None,
         stale_after=None,
+        retention=None,
     ):
         """Defines ``tag`` or changes it (``PUT /tags``, role ``admin``). With ``codec``
         (``swinging_door``, ``pla``, ``deadband`` or ``lossless``) its settings; metadata
         (``description``, ``unit``, its engineering unit, ``labels``, a dict, and
-        ``stale_after``) left out stays as it is. ``max_gap`` and ``stale_after`` are in
-        the time unit."""
+        ``stale_after``) left out stays as it is, and so does ``retention``, how long the
+        tag's history is kept (0: everything; left out, the tag keeps its own period or the
+        server's). ``max_gap``, ``stale_after`` and ``retention`` are in the time unit."""
         fields = dict(
             tag=tag,
             codec=codec,
@@ -207,6 +210,7 @@ class Client:
             unit=unit,
             labels=labels,
             stale_after=stale_after,
+            retention=retention,
         )
         self._request("PUT", "/tags", body={k: v for k, v in fields.items() if v is not None})
 

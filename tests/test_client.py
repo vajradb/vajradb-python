@@ -56,7 +56,7 @@ def client(tmp_path_factory):
         "plant/a/TI-101", codec="lossless", description="Inlet", unit="degC", labels={"area": "a"}
     )
     c.define("plant/a/TI-102", codec="swinging_door", dev=0.5, step=0.1)
-    c.define("plant/b/FT-201", codec="lossless", stale_after=1000)
+    c.define("plant/b/FT-201", codec="lossless", stale_after=1000, retention=10**12)
     yield c
     c.close()
     stop(p)
@@ -80,6 +80,7 @@ def test_catalog(client):
     assert row["description"] == "Inlet" and row["unit"] == "degC"
     assert row["labels"] == [("area", "a")]
     assert tags.to_pylist()[1]["dev"] == 0.5
+    assert tags["retention"].to_pylist() == [None, None, 10**12]
 
     assert client.find_tags("inlet")["tag"].to_pylist() == ["plant/a/TI-101"]
     assert client.find_tags(path="plant/b")["tag"].to_pylist() == ["plant/b/FT-201"]
