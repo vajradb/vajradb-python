@@ -412,5 +412,17 @@ def test_state_and_string_tags(tmp_path):
             assert e.value.status == 400
             t = c.sql("SELECT text('pump/state', value) AS s FROM recorded('pump/state', 0, 100)")
             assert t["s"].to_pylist() == ["Running", "Tripped"]
+            # Running from 10, Tripped from 20, held until now: cut at 100.
+            r = c.time_in_state("pump/state", 0, 100)
+            assert r.column_names == ["t", "t_end", "value", "bad", "time", "entries"]
+            assert r["value"].to_pylist() == ["Running", "Tripped"]
+            assert r["time"].cast(pa.int64()).to_pylist() == [10, 80]
+            assert r["entries"].to_pylist() == [1, 1]
+            per = c.time_in_state("pump/state", 0, 100, interval=50)
+            assert per["t"].cast(pa.int64()).to_pylist() == [0, 0, 50]
+            assert per["entries"].to_pylist() == [1, 1, 0]
+            with pytest.raises(vajradb.Error) as e:
+                c.time_in_state("flow", 0, 100)
+            assert e.value.status == 400
     finally:
         stop(p)

@@ -350,6 +350,31 @@ class Client:
             }
         )
 
+    def time_in_state(self, tag, start, end, interval=None):
+        """How long a state or string tag held each value from ``start`` to ``end``, over the
+        whole range or per ``interval`` (a ``timedelta`` or a whole number in the time unit),
+        and how often it was entered (``GET /time-in-state``): a row per value held or
+        entered per interval, ``t`` and ``t_end`` (the interval), ``value`` (the state's name,
+        or the string), ``bad`` (true for the row of Bad time, its ``value`` null), ``time``
+        and ``entries``. The tag's last reading holds until now. A numeric tag raises
+        :class:`Error` (400)."""
+        params = [("tag", tag), ("start", _time(start)), ("end", _time(end))]
+        if interval is not None:
+            params.append(("interval", self._duration(interval)))
+        rows = self._get("/time-in-state", params)
+        return pa.table(
+            {
+                "t": self._timestamps([r["t"] for r in rows]),
+                "t_end": self._timestamps([r["t_end"] for r in rows]),
+                "value": pa.array([r["value"] for r in rows], pa.string()),
+                "bad": pa.array([r["bad"] for r in rows], pa.bool_()),
+                "time": pa.array([r["time"] for r in rows], pa.int64()).cast(
+                    pa.duration(self.unit)
+                ),
+                "entries": pa.array([r["entries"] for r in rows], pa.int64()),
+            }
+        )
+
     def wide(self, tags, start, end, interval):
         """``tags`` (one name or a list of up to 100) on one time grid, one row per time
         ``start``, ``start + interval``, ... up to ``end``, each read as :meth:`interpolated`
