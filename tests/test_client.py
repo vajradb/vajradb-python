@@ -271,6 +271,59 @@ def test_tokens_and_tls(tmp_path):
         stop(p)
 
 
+def test_create_tags_with_a_token_limited_to_a_prefix(tmp_path):
+    tokens = {"admin": "a" * 64, "write:plant/": "w" * 64, "write": "u" * 64}
+    (tmp_path / "tokens").write_text(
+        "".join(f"{hashlib.sha256(t.encode()).hexdigest()} {role}\n" for role, t in tokens.items())
+    )
+    p, addr = start(tmp_path, "--tokens", str(tmp_path / "tokens"))
+    try:
+        url = f"http://{addr}"
+        admin = vajradb.Client(url, token=tokens["admin"])
+        admin.define("plant/kept", codec="swinging_door", dev=0.5, description="by hand")
+        plant = vajradb.Client(url, token=tokens["write:plant/"])
+        created = plant.create_tags(
+            [
+                {"tag": "plant/a", "codec": "lossless", "unit": "degC"},
+                {"tag": "plant/b", "codec": "pla", "dev": 0.2, "step": None},
+                {"tag": "plant/kept", "codec": "lossless", "description": "changed"},
+            ]
+        )
+        assert created.schema == pa.schema([("tag", pa.string()), ("created", pa.bool_())])
+        assert created.to_pylist() == [
+            {"tag": "plant/a", "created": True},
+            {"tag": "plant/b", "created": True},
+            {"tag": "plant/kept", "created": False},
+        ]
+        tags = {t["tag"]: t for t in admin.tags().to_pylist()}
+        assert tags["plant/a"]["unit"] == "degC" and tags["plant/b"]["dev"] == 0.2
+        # A tag already defined keeps its settings and metadata.
+        kept = tags["plant/kept"]
+        assert (kept["codec"], kept["dev"], kept["description"]) == (
+            "swinging_door",
+            0.5,
+            "by hand",
+        )
+        # Again: nothing created.
+        again = plant.create_tags([{"tag": "plant/a", "codec": "lossless"}])
+        assert again["created"].to_pylist() == [False]
+        # Outside the prefix, or with a write token covering every tag: refused, nothing created.
+        for client, tag in [
+            (plant, "other/x"),
+            (vajradb.Client(url, token=tokens["write"]), "plant/c"),
+        ]:
+            with pytest.raises(vajradb.Error) as e:
+                client.create_tags([{"tag": tag, "codec": "lossless"}])
+            assert e.value.status == 403
+        assert admin.tags()["tag"].to_pylist() == ["plant/a", "plant/b", "plant/kept"]
+        # The token writes what it created.
+        plant.write([{"tag": "plant/a", "t": 1, "v": 2.0}])
+        plant.close()
+        admin.close()
+    finally:
+        stop(p)
+
+
 def test_find_tags_warns_when_truncated(client):
     with pytest.warns(UserWarning, match="more tags match"):
         assert client.find_tags("plant", limit=1).num_rows == 1

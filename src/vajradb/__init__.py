@@ -21,6 +21,8 @@ __version__ = importlib.metadata.version("vajradb")
 
 # Readings per POST /points: well under the server's 2 MiB request limit.
 WRITE_BATCH = 10_000
+# Tags per POST /tags/create: the server's limit per request.
+CREATE_BATCH = 10_000
 # Values one query may return (the server's bound), shared by the tags of a page.
 MAX_VALUES = 1_000_000
 NANOS = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
@@ -220,6 +222,20 @@ class Client:
             states=states,
         )
         self._request("PUT", "/tags", body={k: v for k, v in fields.items() if v is not None})
+
+    def create_tags(self, tags):
+        """Defines the tags not yet defined and leaves the others exactly as they are
+        (``POST /tags/create``, role ``admin``, or ``write`` limited to a prefix, creating only
+        under it). ``tags`` is a list of dicts with the keys :meth:`define` takes as
+        arguments, ``tag`` and ``codec`` in each. Answers a table of ``tag`` and ``created``,
+        a row per dict, in order: true if the tag was defined, false if it already was. Sent
+        in batches of 10,000, each created whole or refused whole."""
+        rows = [{k: v for k, v in t.items() if v is not None} for t in tags]
+        answers = []
+        for i in range(0, len(rows), CREATE_BATCH):
+            answers += self._request("POST", "/tags/create", body=rows[i : i + CREATE_BATCH])[0]
+        schema = pa.schema([("tag", pa.string()), ("created", pa.bool_())])
+        return pa.Table.from_pylist(answers, schema)
 
     def define_states(self, name, states):
         """Defines the state set ``name`` or changes it (``PUT /states``, role ``admin``):
