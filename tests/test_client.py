@@ -324,6 +324,56 @@ def test_create_tags_with_a_token_limited_to_a_prefix(tmp_path):
         stop(p)
 
 
+def test_define_tags_from_a_list_and_a_table(tmp_path, monkeypatch):
+    p, addr = start(tmp_path)
+    try:
+        with vajradb.Client(f"http://{addr}") as c:
+            c.define_tags(
+                [
+                    {"tag": "line/TI-1", "codec": "swinging_door", "dev": 0.5, "unit": "degC"},
+                    {"tag": "line/FT-2", "codec": "lossless", "labels": {"area": "1"}},
+                    # Metadata alone, for a tag defined earlier in the list.
+                    {"tag": "line/TI-1", "description": "inlet", "step": None},
+                ]
+            )
+            tags = {t["tag"]: t for t in c.tags().to_pylist()}
+            assert (tags["line/TI-1"]["dev"], tags["line/TI-1"]["unit"]) == (0.5, "degC")
+            assert tags["line/TI-1"]["description"] == "inlet"
+            assert dict(tags["line/FT-2"]["labels"]) == {"area": "1"}
+            # A table: nulls are keys left out, a map column is labels.
+            table = pa.table(
+                {
+                    "tag": ["line/PT-3", "line/TI-1"],
+                    "codec": ["pla", None],
+                    "dev": [0.1, None],
+                    "labels": pa.array([[("unit", "a")], None], pa.map_(pa.string(), pa.string())),
+                    "description": [None, "outlet"],
+                }
+            )
+            c.define_tags(table)
+            tags = {t["tag"]: t for t in c.tags().to_pylist()}
+            assert tags["line/PT-3"]["codec"] == "pla" and dict(tags["line/PT-3"]["labels"]) == {
+                "unit": "a"
+            }
+            assert (tags["line/TI-1"]["codec"], tags["line/TI-1"]["description"]) == (
+                "swinging_door",
+                "outlet",
+            )
+            assert c.create_tags(table.slice(0, 1))["created"].to_pylist() == [False]
+            # In batches: a refusal names the entry by its index in the whole list, and the
+            # batches before it stay applied.
+            monkeypatch.setattr(vajradb, "DEFINE_BATCH", 2)
+            bad = [{"tag": f"more/{i}", "codec": "lossless"} for i in range(4)]
+            bad[3] = {"tag": "more/3", "codec": "pla", "dev": -1}
+            with pytest.raises(vajradb.Error) as e:
+                c.define_tags(bad)
+            assert e.value.status == 400 and e.value.message.startswith('entry 3 ("more/3")')
+            more = [t for t in c.tags()["tag"].to_pylist() if t.startswith("more/")]
+            assert more == ["more/0", "more/1"]
+    finally:
+        stop(p)
+
+
 def test_find_tags_warns_when_truncated(client):
     with pytest.warns(UserWarning, match="more tags match"):
         assert client.find_tags("plant", limit=1).num_rows == 1

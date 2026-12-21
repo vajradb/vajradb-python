@@ -8,6 +8,7 @@ tags over HTTP. See https://vajradb.github.io/docs/user/python/.
 import datetime
 import importlib.metadata
 import json
+import re
 import ssl
 import urllib.error
 import urllib.parse
@@ -21,8 +22,8 @@ __version__ = importlib.metadata.version("vajradb")
 
 # Readings per POST /points: well under the server's 2 MiB request limit.
 WRITE_BATCH = 10_000
-# Tags per POST /tags/create: the server's limit per request.
-CREATE_BATCH = 10_000
+# Tags per PUT /tags or POST /tags/create: the server's limit per request.
+DEFINE_BATCH = 10_000
 # Values one query may return (the server's bound), shared by the tags of a page.
 MAX_VALUES = 1_000_000
 NANOS = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
@@ -223,19 +224,40 @@ class Client:
         )
         self._request("PUT", "/tags", body={k: v for k, v in fields.items() if v is not None})
 
+    def define_tags(self, tags):
+        """Defines or changes many tags (``PUT /tags``, role ``admin``), each as
+        :meth:`define` does: ``tags`` is a list of dicts with the keys :meth:`define` takes as
+        arguments, ``tag`` in each, or a table with those columns (a ``pyarrow.Table``, a
+        pandas or Polars DataFrame; a null is a key left out). Sent in batches of 10,000, in
+        order, each applied whole or refused whole: a refused batch raises :class:`Error`
+        naming the entry by its index in ``tags``, and the batches before it stay applied."""
+        self._define_batches("PUT", "/tags", _tag_rows(tags))
+
     def create_tags(self, tags):
         """Defines the tags not yet defined and leaves the others exactly as they are
         (``POST /tags/create``, role ``admin``, or ``write`` limited to a prefix, creating only
-        under it). ``tags`` is a list of dicts with the keys :meth:`define` takes as
-        arguments, ``tag`` and ``codec`` in each. Answers a table of ``tag`` and ``created``,
-        a row per dict, in order: true if the tag was defined, false if it already was. Sent
-        in batches of 10,000, each created whole or refused whole."""
-        rows = [{k: v for k, v in t.items() if v is not None} for t in tags]
-        answers = []
-        for i in range(0, len(rows), CREATE_BATCH):
-            answers += self._request("POST", "/tags/create", body=rows[i : i + CREATE_BATCH])[0]
+        under it). ``tags`` is as for :meth:`define_tags`, with ``tag`` and ``codec`` in each.
+        Answers a table of ``tag`` and ``created``, a row per entry, in order: true if the tag
+        was defined, false if it already was. Sent in batches of 10,000, each created whole or
+        refused whole, a refused one raising :class:`Error` as :meth:`define_tags` does."""
+        answers = self._define_batches("POST", "/tags/create", _tag_rows(tags))
         schema = pa.schema([("tag", pa.string()), ("created", pa.bool_())])
         return pa.Table.from_pylist(answers, schema)
+
+    def _define_batches(self, method, path, rows):
+        """``rows`` sent to ``path`` in batches, the answers joined; a refusal's entry index
+        counted from the first row, not its batch's."""
+        answers = []
+        for i in range(0, len(rows), DEFINE_BATCH):
+            try:
+                answer = self._request(method, path, body=rows[i : i + DEFINE_BATCH])[0]
+            except Error as e:
+                m = re.match(r"entry (\d+)", e.message)
+                if m and i:
+                    raise Error(e.status, f"entry {int(m[1]) + i}{e.message[m.end() :]}") from None
+                raise
+            answers += answer or []
+        return answers
 
     def define_states(self, name, states):
         """Defines the state set ``name`` or changes it (``PUT /states``, role ``admin``):
@@ -483,3 +505,16 @@ def _proto(field, data):
         n >>= 7
     out.append(n)
     return bytes(out) + data
+
+
+def _tag_rows(tags):
+    """``tags``, a list of dicts or a table, as request bodies: nulls left out, labels a dict."""
+    if not isinstance(tags, list):
+        tags = pa.table(tags).to_pylist()
+    rows = []
+    for t in tags:
+        r = {k: v for k, v in t.items() if v is not None}
+        if isinstance(r.get("labels"), list):  # an Arrow map column: (key, value) pairs
+            r["labels"] = dict(r["labels"])
+        rows.append(r)
+    return rows
