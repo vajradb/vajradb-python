@@ -104,6 +104,7 @@ class Client:
             ("labels", pa.map_(pa.string(), pa.string())),
             ("stale_after", pa.int64()),
             ("retention", pa.int64()),
+            ("states", pa.string()),
         ]
         rows = []
         for t in tags:
@@ -117,7 +118,8 @@ class Client:
         return table
 
     def _points(self, answers):
-        """A table of each tag's points: ``tag``, ``t``, ``v``, ``q``."""
+        """A table of each tag's points: ``tag``, ``t``, ``v``, ``q``, and ``text`` (a state
+        tag's state, a string tag's string; ``v`` null there) if any point has text."""
         tags, ts, vs, qs = [], [], [], []
         for tag, points in answers.items():
             for p in points:
@@ -125,14 +127,15 @@ class Client:
                 ts.append(p["t"])
                 vs.append(p["v"])
                 qs.append(p["q"])
-        return pa.table(
-            {
-                "tag": pa.array(tags, pa.string()),
-                "t": self._timestamps(ts),
-                "v": pa.array(vs, pa.float64()),
-                "q": pa.array(qs, pa.int64()),
-            }
-        )
+        columns = {
+            "tag": pa.array(tags, pa.string()),
+            "t": self._timestamps(ts),
+            "v": pa.array([None if isinstance(v, str) else v for v in vs], pa.float64()),
+            "q": pa.array(qs, pa.int64()),
+        }
+        if any(isinstance(v, str) for v in vs):
+            columns["text"] = pa.array([v if isinstance(v, str) else None for v in vs], pa.string())
+        return pa.table(columns)
 
     def _range(self, path, tags, start, end, *extra):
         """``path``'s answer for ``tags`` by tag, one tag's answer wrapped like several."""
@@ -193,9 +196,12 @@ class Client:
         labels=None,
         stale_after=None,
         retention=None,
+        states=None,
     ):
         """Defines ``tag`` or changes it (``PUT /tags``, role ``admin``). With ``codec``
-        (``swinging_door``, ``pla``, ``deadband`` or ``lossless``) its settings; metadata
+        (``swinging_door``, ``pla``, ``deadband`` or ``lossless``; ``state``, with
+        ``states``, the name of a state set from :meth:`define_states`; or ``string``) its
+        settings, a tag's kind (numeric, state, string) never changing; metadata
         (``description``, ``unit``, its engineering unit, ``labels``, a dict, and
         ``stale_after``) left out stays as it is, and so does ``retention``, how long the
         tag's history is kept (0: everything; left out, the tag keeps its own period or the
@@ -211,8 +217,25 @@ class Client:
             labels=labels,
             stale_after=stale_after,
             retention=retention,
+            states=states,
         )
         self._request("PUT", "/tags", body={k: v for k, v in fields.items() if v is not None})
+
+    def define_states(self, name, states):
+        """Defines the state set ``name`` or changes it (``PUT /states``, role ``admin``):
+        ``states`` a dict of each state's name to its code, a whole number. States may be
+        added and renamed; a code once in the set stays in it."""
+        self._request("PUT", "/states", body={"set": name, "states": dict(states)})
+
+    def states(self):
+        """Every state set, a row per state: ``set``, ``state`` (its name), ``code``."""
+        rows = [
+            {"set": s["set"], "state": name, "code": code}
+            for s in self._get("/states")
+            for name, code in sorted(s["states"].items(), key=lambda x: x[1])
+        ]
+        schema = pa.schema([("set", pa.string()), ("state", pa.string()), ("code", pa.int64())])
+        return pa.Table.from_pylist(rows, schema)
 
     def delete_tag(self, tag):
         """Deletes ``tag`` (``DELETE /tags``, role ``admin``): it leaves the catalog and every
@@ -313,14 +336,18 @@ class Client:
             page = last + interval
         columns = {"t": self._timestamps([r["t"] for r in rows])}
         for tag in tags:
-            columns[tag] = pa.array([r.get(tag) for r in rows], pa.float64())
+            values = [r.get(tag) for r in rows]
+            # A state or string tag's column holds text.
+            text = any(isinstance(v, str) for v in values)
+            columns[tag] = pa.array(values, pa.string() if text else pa.float64())
             columns[tag + ".q"] = pa.array([r.get(tag + ".q") for r in rows], pa.int64())
         return pa.table(columns)
 
     # ---- Writing ----
 
     def write(self, readings):
-        """Writes readings (role ``write``): a list of dicts with ``tag``, ``t``, ``v`` and
+        """Writes readings (role ``write``): a list of dicts with ``tag``, ``t``, ``v`` (a
+        number, or for a state tag a state's name and for a string tag a string) and
         optionally ``q`` (0, Good, if left out), or a table with those columns (a
         ``pyarrow.Table``, a pandas or Polars DataFrame). ``t`` is a whole number in the time
         unit, a ``datetime`` (naive is UTC) or an RFC 3339 string, or a timestamp column; one

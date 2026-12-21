@@ -65,6 +65,7 @@ def client(tmp_path_factory):
 def test_version_is_the_package_version():
     pyproject = (ROOT / "pyproject.toml").read_text()
     version = re.search(r'^version = "([^"]+)"', pyproject, re.M)[1]
+
     # Python spells a pre-release its own way (PEP 440): a built wheel of 0.3.0-rc.1 is
     # 0.3.0rc1, an editable install keeps it as written; compare both normalised.
     def pep440(v):
@@ -273,3 +274,40 @@ def test_tokens_and_tls(tmp_path):
 def test_find_tags_warns_when_truncated(client):
     with pytest.warns(UserWarning, match="more tags match"):
         assert client.find_tags("plant", limit=1).num_rows == 1
+
+
+def test_state_and_string_tags(tmp_path):
+    p, addr = start(tmp_path)
+    try:
+        with vajradb.Client(f"http://{addr}") as c:
+            c.define_states("PumpState", {"Stopped": 0, "Running": 1, "Tripped": 2})
+            assert c.states().to_pylist()[1] == {"set": "PumpState", "state": "Running", "code": 1}
+            c.define("pump/state", codec="state", states="PumpState")
+            c.define("batch/recipe", codec="string")
+            c.define("flow", codec="lossless")
+            row = next(r for r in c.tags().to_pylist() if r["tag"] == "pump/state")
+            assert row["codec"] == "state" and row["states"] == "PumpState"
+            c.write(
+                [
+                    {"tag": "pump/state", "t": 10, "v": "Running"},
+                    {"tag": "pump/state", "t": 20, "v": 2},
+                    {"tag": "batch/recipe", "t": 10, "v": "Recipe A"},
+                    {"tag": "flow", "t": 10, "v": 1.5},
+                ]
+            )
+            r = c.recorded(["pump/state", "flow"], 0, 100)
+            assert r["text"].to_pylist() == ["Running", "Tripped", None]
+            assert r["v"].to_pylist() == [None, None, 1.5]
+            # Numeric tags alone: the columns as before.
+            assert c.recorded("flow", 0, 100).column_names == ["tag", "t", "v", "q"]
+            assert c.snapshot("batch/recipe")["text"].to_pylist() == ["Recipe A"]
+            w = c.wide(["pump/state", "flow"], 10, 20, 10)
+            assert w["pump/state"].to_pylist() == ["Running", "Tripped"]
+            assert w["flow"].to_pylist() == [1.5, None]  # none after its last point
+            with pytest.raises(vajradb.Error) as e:
+                c.time_weighted("pump/state", 0, 100)
+            assert e.value.status == 400
+            t = c.sql("SELECT text('pump/state', value) AS s FROM recorded('pump/state', 0, 100)")
+            assert t["s"].to_pylist() == ["Running", "Tripped"]
+    finally:
+        stop(p)
