@@ -383,7 +383,14 @@ def test_state_and_string_tags(tmp_path):
     p, addr = start(tmp_path)
     try:
         with vajradb.Client(f"http://{addr}") as c:
+            # A dry run of a new set changes nothing.
+            plan = c.define_states("PumpState", {"Stopped": 0, "Running": 1}, dry_run=True)
+            assert (plan["set"], plan["change"]) == ("PumpState", "new")
+            assert plan["states"]["Running"] == {"old": None, "new": 1}
+            assert c.states().num_rows == 0
             c.define_states("PumpState", {"Stopped": 0, "Running": 1, "Tripped": 2})
+            plan = c.define_states("PumpState", {"Stopped": 0, "Running": 1, "Tripped": 2}, True)
+            assert plan["change"] == "unchanged"
             assert c.states().to_pylist()[1] == {"set": "PumpState", "state": "Running", "code": 1}
             c.define("pump/state", codec="state", states="PumpState")
             c.define("batch/recipe", codec="string")

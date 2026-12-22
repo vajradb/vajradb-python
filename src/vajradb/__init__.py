@@ -259,11 +259,20 @@ class Client:
             answers += answer or []
         return answers
 
-    def define_states(self, name, states):
+    def define_states(self, name, states, dry_run=False):
         """Defines the state set ``name`` or changes it (``PUT /states``, role ``admin``):
         ``states`` a dict of each state's name to its code, a whole number. States may be
-        added and renamed; a code once in the set stays in it."""
-        self._request("PUT", "/states", body={"set": name, "states": dict(states)})
+        added and renamed; a code once in the set stays in it. With ``dry_run``, checks the
+        set the same way and changes nothing, answering what would change: a dict of
+        ``set``, ``change`` (``new``, ``changed`` or ``unchanged``) and ``states``, each state
+        whose code would change with its ``old`` and ``new`` code (``None`` where not in the
+        set)."""
+        params = [("dry_run", "true")] if dry_run else []
+        answer = self._request(
+            "PUT", "/states", params, body={"set": name, "states": dict(states)}
+        )[0]
+        if dry_run:
+            return answer[0] if isinstance(answer, list) else answer
 
     def states(self):
         """Every state set, a row per state: ``set``, ``state`` (its name), ``code``."""
