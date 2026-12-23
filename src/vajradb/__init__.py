@@ -20,7 +20,7 @@ import pyarrow as pa
 __all__ = ["Client", "Error"]
 __version__ = importlib.metadata.version("vajradb")
 
-# Readings per POST /points: well under the server's 2 MiB request limit.
+# Readings per POST /readings: well under the server's 2 MiB request limit.
 WRITE_BATCH = 10_000
 # Tags per PUT /tags or POST /tags/create: the server's limit per request.
 DEFINE_BATCH = 10_000
@@ -440,7 +440,7 @@ class Client:
         for r in rows:
             r["t"] = _whole(r["t"], self.unit)
         for i in range(0, len(rows), WRITE_BATCH):
-            self._request("POST", "/points", body=rows[i : i + WRITE_BATCH])
+            self._request("POST", "/readings", body=rows[i : i + WRITE_BATCH])
 
     # ---- SQL ----
 
