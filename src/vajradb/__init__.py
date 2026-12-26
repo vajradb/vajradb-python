@@ -155,11 +155,14 @@ class Client:
         return self._tags_table(self._get("/tags"))
 
     def find_tags(self, search=None, path=None, limit=None, stale=False, stale_after=None):
-        """The tags whose name, description, unit or labels contain ``search`` (ignoring
-        case), under ``path``; with ``stale``, only those that stopped updating (by their own
-        ``stale_after``, or by ``stale_after`` given here, in the time unit), with ``last``,
-        their current value's time. At most ``limit`` (default 100): if more match, a
-        warning says some were left out."""
+        """The tags with every space-separated word of ``search`` somewhere in their name,
+        description, unit or labels, ignoring case and in any order (every tag without
+        ``search``; servers up to 0.11 look for the whole text as one piece), under ``path``;
+        with ``stale``, only those that stopped updating (by their own ``stale_after``, or by
+        ``stale_after`` given here, in the time unit), with ``last``, their current value's
+        time. ``stale_after`` goes with ``stale``: alone it is ignored (servers up to 0.11
+        refuse it). At most ``limit`` (default 100): if more match, a warning says some were
+        left out."""
         params = [
             (k, v)
             for k, v in [("search", search), ("path", path), ("limit", limit)]
